@@ -1,0 +1,85 @@
+{
+  "manifestVersion": 1,
+  "id": "poc-importer",
+  "name": "Storage test importer",
+  "version": "0.1.0",
+  "appVersion": "0.1.0",
+  "minimumMosVersion": "0.25.0",
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "summary": "Temporary fixture for testing native MOS file sharing.",
+  "category": "tools",
+  "catalog": {
+    "description": "An isolated test fixture, not a media application. It exposes only a health response; file operations are performed by the disposable lab test. This fixture uses the workspace capability.",
+    "privacy": {
+      "summary": "Unreviewed test fixture. It has no account, download sources or outbound application code."
+    }
+  },
+  "resources": {
+    "services": {
+      "web": {
+        "dockerfile": "Dockerfile",
+        "internalPort": 8080,
+        "env": {
+          "ROLE": "poc-importer"
+        },
+        "requires": {
+          "cpuCores": 0.01,
+          "memoryMb": 32,
+          "cpuPeakCores": 0.1,
+          "memoryPeakMb": 64
+        }
+      }
+    }
+  },
+  "routes": [
+    {
+      "host": "poc-importer",
+      "service": "web",
+      "kind": "api"
+    }
+  ],
+  "health": {
+    "type": "http",
+    "url": "http://web:8080/health"
+  },
+  "packageFiles": [
+    "server.cjs"
+  ],
+  "update": {
+    "backupRequired": true,
+    "downtime": "brief",
+    "rollback": "safe"
+  },
+  "onboarding": {
+    "title": "Storage proof fixture",
+    "sections": [
+      {
+        "id": "purpose",
+        "type": "note",
+        "title": "Temporary lab app",
+        "body": "Use the file-sharing controls in Works with. These fixtures have no media or external sources and should be removed after the proof."
+      }
+    ]
+  },
+  "integrations": {
+    "files": {
+      "title": "Test file access",
+      "accepts": [
+        {
+          "type": "shared-storage",
+          "interfaceVersion": 1,
+          "protocol": "poc-workspace"
+        }
+      ],
+      "apply": {
+        "kind": "shared-storage",
+        "service": "web",
+        "path": "/data",
+        "access": "write"
+      }
+    }
+  }
+}
