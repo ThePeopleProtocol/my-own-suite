@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "poc-importer",
   "name": "Storage test importer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "appVersion": "0.1.0",
   "minimumMosVersion": "0.25.0",
   "architectures": [
