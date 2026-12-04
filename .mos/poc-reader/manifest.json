@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "poc-reader",
   "name": "Storage test reader",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "appVersion": "0.1.0",
   "minimumMosVersion": "0.25.0",
   "architectures": [
