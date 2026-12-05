@@ -17,6 +17,7 @@ const { CodedError } = require('../../shared/coded-error.cjs');
 const { PausedPages, pausedByDrives } = require('./paused-pages.cjs');
 const { AppStorage, STORAGE_DRIVE_LABEL, StorageError } = require('./storage.cjs');
 const { SharedStorage } = require('./shared-storage.cjs');
+const { probeStorage } = require('./storage-probe.cjs');
 
 const APPS_ROOT = process.env.MOS_APPS_ROOT || path.resolve(process.cwd(), 'apps');
 const APP_PACKAGE_ROOT = process.env.MOS_APP_PACKAGE_ROOT || '/var/lib/mos/app-packages';
@@ -523,6 +524,11 @@ class SystemAppAdapter {
       await this.logDriveEvent(`drive ${driveId}: eject refused, apps put back: ${error.message}`);
       throw error;
     } finally { unlock(); }
+  }
+
+  async probeDrive(driveId) {
+    const unlock=await this.sharedStorage.lock();
+    try {return await probeStorage(this.storage,driveId);} finally {unlock();}
   }
 
   async performEjectDrive(driveId) {

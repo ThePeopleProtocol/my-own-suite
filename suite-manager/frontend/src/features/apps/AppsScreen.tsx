@@ -10,15 +10,17 @@ import type { AppSource } from '../../lib/app-sources';
 import { APP_SOURCES_SETTINGS_PATH, openAppSourcesSettings } from '../../lib/navigation';
 import { AppRow } from './AppCard';
 import { AppDetail } from './AppDetail';
+import { AppPacks } from './AppPacks';
 import { ExternalAppDetail, ExternalAppRow } from './ExternalApp';
 import { useStorage, useStorageChanges } from '../storage/model';
 import { catalogFacts, categoryLabel, hasHomepageContribution, installJobError, installJobSteps, isCompanionApp, primaryCategory, repoUrlFromQuery, withMinimumInstallStep } from './model';
-import type { AppPackageSummary, CatalogStatus, ExternalCard, ExternalResolveResponse, ExternalSourceCoordinates, InstallStep } from './types';
+import type { AppPackageSummary, AppPackDefinition, AppPackRecord, CatalogStatus, ExternalCard, ExternalResolveResponse, ExternalSourceCoordinates, InstallStep } from './types';
 
 export function AppsScreen({ owner }: { owner: Owner }) {
   const [packages, setPackages] = useState<AppPackageSummary[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<CatalogStatus | null>(null);
   const [sources, setSources] = useState<AppSource[]>([]);
+  const [packSources,setPackSources]=useState<Array<{repository:string;name:string;summary:string}>>([]);
   const [connectingId, setConnectingId] = useState('');
   const [error, setError] = useState('');
   const [installError, setInstallError] = useState('');
@@ -60,6 +62,8 @@ export function AppsScreen({ owner }: { owner: Owner }) {
       setPackages(result.packages);
       setCatalogStatus(result.catalog);
       setSources(result.sources);
+      const packCatalog=await jsonResponse<{packs:AppPackRecord[];available:AppPackDefinition[]}>(await fetch('/suite-manager/api/apps/packs'),'Unable to load connected app setups.');
+      setPackSources([...packCatalog.available.map(pack=>({repository:pack.source!.repository,name:pack.name,summary:pack.summary})),...packCatalog.packs.map(record=>({repository:record.plan.source.repository,name:record.plan.name,summary:record.plan.summary}))]);
       setError('');
     } catch (caught) {
       if (!silent) setError(caught instanceof Error ? caught.message : 'Unable to load app packages.');
@@ -354,6 +358,11 @@ export function AppsScreen({ owner }: { owner: Owner }) {
   const standaloneApps = catalogApps.filter((app) => !isCompanionApp(app));
   const companionApps = catalogApps.filter(isCompanionApp);
   const sourceSections = groupBySource(filtered.filter((app) => app.source), sources);
+  for(const pack of packSources.filter(pack=>`${pack.name} ${pack.summary}`.toLowerCase().includes(query.trim().toLowerCase()))) {
+    const key=appSourceLabel(pack.repository).toLowerCase();
+    if(!sourceSections.some(section=>section.key===key))sourceSections.push({apps:[],repository:pack.repository,key,title:appSourceLabel(pack.repository),added:sources.some(source=>source.status!=='removed' && appSourceLabel(source.repository).toLowerCase()===key)});
+  }
+  sourceSections.sort((a,b)=>a.title.localeCompare(b.title,undefined,{sensitivity:'base'}));
   const openApp = (target: AppPackageSummary) => { setSelectedId(target.id); setInstallError(''); setInstallSteps([]); };
   const appRow = (app: AppPackageSummary) => <PanelItem flush key={app.id}><AppRow app={app} onOpen={openApp} open={selectedId === app.id} storage={storage} /></PanelItem>;
 
@@ -389,18 +398,19 @@ export function AppsScreen({ owner }: { owner: Owner }) {
         {externalAddError ? <Notice title="This source could not be added" variant="warning"><p>{externalAddError}</p></Notice> : null}
         {externalResolved?.added ? <p className="suite-meta">You have already added this source, so its apps are listed under Sources you added.</p> : null}
         {externalResolved && !externalLoading ? <Panel><PanelList>
+          <AppPacks owner={owner} external={externalResolved} url={externalUrl || ''} repository={externalResolved.source.repository} onChanged={()=>void load({silent:true})} />
           {externalResolved.packages.map((card) => <PanelItem flush key={card.id}><ExternalAppRow card={card} onOpen={() => setExternalOpenId(card.id)} open={externalOpenId === card.id} /></PanelItem>)}
         </PanelList></Panel> : null}
         {!externalLoading && !externalError && !externalResolved ? <p className="suite-meta">Paste a public GitHub repository that publishes MOS app packages in a <code>.mos</code> folder at its root &mdash; one app, or a catalog of them.</p> : null}
       </section>
     </div> : null}
 
-    {!externalUrl && !loading && !error && filtered.length === 0 ? <div className="suite-app-empty">
+    {!externalUrl && !loading && !error && filtered.length === 0 && !sourceSections.length ? <div className="suite-app-empty">
       <h2>No apps match that search</h2>
       <p>Try the app name or the thing you want to solve, like passwords, PDFs, files, photos, security, or office documents.</p>
     </div> : null}
 
-    {!externalUrl && !loading && !error && filtered.length ? <div className="suite-app-catalog-sections">
+    {!externalUrl && !loading && !error && (filtered.length || sourceSections.length) ? <div className="suite-app-catalog-sections">
       {catalogApps.length ? <section className="suite-app-catalog-section">
         <div className="suite-app-section-heading"><h2>MOS catalog</h2></div>
         <p className="suite-meta">Reviewed by MOS. Every app here has a published privacy assessment.</p>
@@ -419,7 +429,7 @@ export function AppsScreen({ owner }: { owner: Owner }) {
           <PanelHead heading="h3" title={section.title}>
             {section.added ? null : <p className="suite-meta">You removed this source. The apps you installed from it stay.</p>}
           </PanelHead>
-          <PanelList>{section.apps.map(appRow)}</PanelList>
+          <PanelList><AppPacks owner={owner} external={null} url="" repository={section.repository} query={query} onChanged={()=>void load({silent:true})} />{section.apps.map(appRow)}</PanelList>
         </Panel>)}
       </section> : null}
     </div> : null}
@@ -444,7 +454,7 @@ export function AppsScreen({ owner }: { owner: Owner }) {
   </section>;
 }
 
-type SourceSection = { added: boolean; apps: AppPackageSummary[]; key: string; title: string };
+type SourceSection = { repository:string; added: boolean; apps: AppPackageSummary[]; key: string; title: string };
 
 // An installed app carries only the repository it came from, so sections are keyed
 // by the repository's owner/name, which matches however the URL was spelled.
@@ -457,7 +467,7 @@ function groupBySource(apps: AppPackageSummary[], sources: AppSource[]): SourceS
     const key = keyOf(repository);
     const source = added.get(key);
     const section = sections.get(key)
-      ?? { added: Boolean(source), apps: [], key, title: source?.publisher || app.source!.publisher || appSourceLabel(repository) };
+      ?? { repository, added: Boolean(source), apps: [], key, title: source?.publisher || app.source!.publisher || appSourceLabel(repository) };
     section.apps.push(app);
     sections.set(key, section);
   }

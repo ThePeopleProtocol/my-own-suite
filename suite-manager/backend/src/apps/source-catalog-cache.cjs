@@ -22,7 +22,7 @@ const path = require('node:path');
 // for it directly — so a source that nobody has pushed to costs two API calls a
 // day, not an archive.
 // 2: cards point their screenshots at copies MOS keeps, so every source is read again.
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const DEFAULT_POLICY = Object.freeze({
   // How long a probed revision is trusted before the source is due again.
   checkIntervalMs: 6 * 60 * 60 * 1_000,
@@ -60,6 +60,8 @@ function normalizeEntry(raw) {
     } : null,
     fetchedAt: isoOrNull(raw.fetchedAt),
     packages: Array.isArray(raw.packages) ? raw.packages : [],
+    packs: Array.isArray(raw.packs) ? raw.packs : [],
+    packErrors: Array.isArray(raw.packErrors) ? raw.packErrors : [],
     revision: typeof raw.revision === 'string' && /^[a-f0-9]{40}$/u.test(raw.revision) ? raw.revision : null,
   };
 }
@@ -99,9 +101,9 @@ class SourceCatalogCache {
 
   // A successful archive download: the source is at `revision` and publishes
   // `packages`. Clears any recorded failure, which also resets the back-off.
-  put(sourceId, { packages, revision }) {
+  put(sourceId, { packages, revision, packs = [], packErrors = [] }) {
     const at = this.now().toISOString();
-    this.sources.set(sourceId, { checkedAt: at, error: null, fetchedAt: at, packages, revision });
+    this.sources.set(sourceId, { checkedAt: at, error: null, fetchedAt: at, packages, packs, packErrors, revision });
     this.write();
     return this.get(sourceId);
   }
@@ -128,6 +130,8 @@ class SourceCatalogCache {
       error: { at, code: String(code || 'SOURCE_FETCH_FAILED'), failures, message: String(message || 'The source could not be checked.'), retryAt: isoOrNull(retryAt) },
       fetchedAt: existing?.fetchedAt || null,
       packages: existing?.packages || [],
+      packs: existing?.packs || [],
+      packErrors: existing?.packErrors || [],
       revision: existing?.revision || null,
     });
     this.write();

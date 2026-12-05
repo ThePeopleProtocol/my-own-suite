@@ -65,3 +65,19 @@ Downgrades are blocked, so a force-pushed or taken-over source can't walk an app
 - **The README is the technical reference** — environment variables, volumes, health endpoints, project-specific patches. It's what renders under *Technical reference* on each [app docs page](/docs/apps/), so it is maintained next to the code it describes.
 
 If you're thinking about packaging an app: [the manifest contract](/docs/reference/manifest/) is the authoring reference, `npm run apps:manifest:check` validates a package without running MOS, and any existing package is a working template. The surrounding lifecycle semantics — snapshots, trust, capability wiring — are specified in [`apps/README.md`](https://github.com/rpuls/my-own-suite/blob/main/apps/README.md) in the repository.
+
+
+## Provisional coordinated setups
+
+The private development fork can read `.mos/packs.json` alongside a source's independent packages. This is a separate proposal from shared storage, requires MOS 0.25.0, and is not part of the locked app-manifest generation 1 contract or a released MOS feature.
+
+The catalog has `packVersion: 1` and a `packs` array. Each pack declares `id`, `name`, `summary`, `minimumMosVersion`, `applications` and `connections`. Optional `setupNotice` and `readyNotice` describe prerequisites and completion. Up to sixteen packs, sixteen apps per pack and sixty-four connections per pack are accepted.
+
+- An application has a local role `id` and `package` ID. It comes from this source unless `catalog: "mos"` explicitly selects MOS's own core package. Community bytes cannot supply a core package. An existing installed snapshot is reused; missing interfaces require its normal app update first.
+- `storage: true` selects the app whose declared folders use the owner's storage choice. `homepage: true` adds its normal entry point after setup. Files and independent app lifecycles retain their existing MOS semantics.
+- `config` may supply only declared non-secret, non-generated start fields. A literal string is a fixed value; `{ "choice": "quality" }` refers to a pack choice. Account names, generated values, secret references and template expressions cannot be changed through reviewed settings. Existing-value changes are displayed before consent and rolled back if runtime application fails.
+- `accountWith` names an earlier application role whose sign-in the app uses. Passwords travel only in memory to normal account commands, never into saved plans or package settings. Reconnecting an existing provider may require its current administrator password.
+- A connection names `provider`, `consumer`, `capability` and `slot`. The actual installed manifests must declare compatible interfaces. Storage access and network connections remain separate grants.
+- Optional `choices` declare `id`, `label`, `default` and labelled `options`. Publishers fix mandatory apps in the pack instead of asking owners to choose them. `when: { "choice": "method", "equals": "enabled" }` can condition an optional application; connections to omitted apps are omitted too.
+
+The owner's one-form review checks storage, names the new or reused apps, and describes file access before installation. Changing a field invalidates its confirmation and approval. A confirmed plan is used once and bound to source revision, package digests and existing instance identities. Progress is saved independently of the browser. Retry keeps already-prepared apps; it does not promise atomic rollback of the whole composition. Installed apps are still managed individually, and no new privileged package-command verb is added.

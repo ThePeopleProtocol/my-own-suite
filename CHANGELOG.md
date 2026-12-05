@@ -12,6 +12,12 @@ Suite Manager shows these entries on its update screen, and `npm run release:che
 
 ### Added
 
+- **An app source can offer a coordinated setup for several independent apps.** The fork's app-pack proof of concept reviews the selected apps and their connections together, uses one storage choice, and prepares accounts without keeping the chosen password. Progress survives a closed browser; an interrupted setup can be retried without reinstalling completed apps. Owners can revisit choices after successful setup, and the group distinguishes stopped apps or unavailable runtime checks from completed setup. Packages retain their own update and removal lifecycles.
+  - Changed non-secret package settings are shown before approval and can be applied to an existing app without resetting its account or moving files. A failed runtime change restores its previous settings; a failed rollback is reported explicitly. Account names, generated values and secrets cannot be changed through this path.
+  - A pack can explicitly reference an app from the MOS core catalog. MOS resolves that reference from its own package source, reuses an existing installation, and never accepts a community package as the core app. Switching an account provider asks once for its current password and reconnects dependent apps with its sign-in name; changing an installed instance invalidates an earlier setup review.
+  - **Compatibility:** external sources may publish the provisional `.mos/packs.json` version 1 catalog on MOS 0.25.0. Pack state uses Suite Manager database migration 29 and is included in its normal backup; external-source cache version 3 refreshes pack metadata once. The native storage-capability probe needs app-agent contract 18. This fork feature is still undergoing real-stack qualification and is not an upstream release.
+
+
 - **Compatible apps can share an explicitly approved folder.** The fork's shared-storage proof of concept lets a package offer a managed folder or subtree and another request read-only or read-write access. Removing a connection stops its consumer before taking access away; shared files survive removal of the originating app. Storage connections do not join Docker networks.
   - **Compatibility:** this introduces the provisional `shared-storage` export and integration apply kind, gated on MOS 0.25.0, app agent contract 17, and a backed-up shared-storage grant record. Existing private app folders keep their meaning. Write grants prepare the selected directory's group permissions without changing file ownership recursively. This fork has not been published as an upstream release.
 
@@ -24,6 +30,8 @@ Suite Manager shows these entries on its update screen, and `npm run release:che
 
 ### Fixed
 
+- **Backup and restore progress stays visible while Suite Manager is paused.** The public status file remains readable by the web server when the backup agent runs with restrictive file permissions.
+- **An app keeps all its approved network connections when it is recreated.** Connecting a second provider no longer drops the first provider's network. Restarting or reapplying either app restores active relationships without restoring removed or disabled ones. Backup restore reconnects approved pairs after every runtime has been rebuilt and reports a failure if that final reconnection cannot complete.
 - **A server can run far more than about thirty apps.** Each app's private network now takes a small address range of its own, so new installs no longer fail with "This app did not start" once Docker's short list of network ranges runs out. When an app's network still cannot be created, the install now says why.
   - **Compatibility:** new app networks are `/24` subnets from `172.16.0.0/16`, skipping any range the server's own network uses. Networks of apps already installed keep their addresses.
 - **Apps from added sources show their screenshots, and a source added from a branch link stays on that branch.** MOS keeps the screenshots a package ships from the copy it already downloads, so your browser still never contacts the source itself. Settings shows the branch an added source follows. Every added source is read again once after the update.

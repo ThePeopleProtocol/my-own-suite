@@ -66,6 +66,7 @@ test('fresh state creates the SQLite schema and records every migration', async 
     'app_instances',
     'app_integrations',
     'app_operations',
+    'app_packs',
     'app_sources',
     'homepage_checkpoints',
     'homepage_operations',
@@ -304,6 +305,7 @@ test('an existing version-one database receives the named HTTPS migration', asyn
     'ai-client-issued-url',
     'app-awaiting-account',
     'app-source-ref',
+    'coordinated-app-packs',
   ]);
   upgraded.close();
 });

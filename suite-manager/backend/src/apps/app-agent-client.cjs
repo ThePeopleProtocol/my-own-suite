@@ -46,6 +46,7 @@ class AppAgentClient {
   checkDrive(input) { return this.request('POST', '/v1/storage/check', input, { timeoutMs: APP_AGENT_DRIVE_TIMEOUT_MS }); }
   ejectDrive(input) { return this.request('POST', '/v1/storage/eject', input, { timeoutMs: APP_AGENT_DRIVE_TIMEOUT_MS }); }
   useDrive(input) { return this.request('POST', '/v1/storage/use', input, { timeoutMs: APP_AGENT_DRIVE_TIMEOUT_MS }); }
+  probeDrive(input) { return this.request('POST', '/v1/storage/probe', input); }
   forgetDrive(input) { return this.request('POST', '/v1/storage/forget', input); }
   openDrive(input) { return this.request('POST', '/v1/storage/open', input, { timeoutMs: APP_AGENT_DRIVE_TIMEOUT_MS }); }
   renameStorage(input) { return this.request('POST', '/v1/storage/rename', input); }

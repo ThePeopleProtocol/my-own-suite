@@ -158,6 +158,20 @@ test('a new password is set only on a claimed app whose package can reset', asyn
   await assert.rejects(noReset.service.resetPackageAccount('paperless-ngx', { password: PASSWORD }), { code: 'APP_ACCOUNT_RESET_UNSUPPORTED' });
 });
 
+test('reauthorizing an account can adopt a validated provider name and persists it only after success',async t=>{
+  const h=await serviceHarness();t.after(()=>h.store.close());
+  await h.service.installPackage('paperless-ngx',{config:{adminUsername:'owner'}});
+  await assert.rejects(h.service.claimPackageAccount('paperless-ngx',{password:PASSWORD,username:'not allowed!'}),{code:'APP_ACCOUNT_INPUT_INVALID'});
+  await h.service.claimPackageAccount('paperless-ngx',{password:PASSWORD,username:'provider-owner'});
+  const instance=h.store.getAppInstanceByPackageId('paperless-ngx');
+  assert.equal(h.calls.filter(([kind])=>kind==='claim').at(-1)[1].account.username,'provider-owner');
+  assert.equal(h.store.getAppConfig(instance.id).find(row=>row.key==='adminUsername').value,'provider-owner');
+  h.service.agent.claim=async()=>{throw Object.assign(new Error('Rejected'),{code:'APP_ACCOUNT_PASSWORD_REJECTED'});};
+  await assert.rejects(h.service.claimPackageAccount('paperless-ngx',{password:PASSWORD,username:'rejected-owner'}),{code:'APP_ACCOUNT_PASSWORD_REJECTED'});
+  assert.equal(h.store.getAppConfig(instance.id).find(row=>row.key==='adminUsername').value,'provider-owner');
+  assert(!JSON.stringify(h.store.getAppConfig(instance.id)).includes(PASSWORD));
+});
+
 test('an app from before accounts is never held and is asked for no sign-in', async () => {
   const h = await serviceHarness();
   const dir = path.join(h.root, 'apps', 'paperless-ngx');

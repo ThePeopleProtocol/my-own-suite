@@ -7,6 +7,7 @@ const { customizeRoutes } = require('./customize.cjs');
 const { filesRoutes } = require('./files.cjs');
 const { labRoutes } = require('./lab.cjs');
 const { overviewRoutes } = require('./overview.cjs');
+const { packRoutes } = require('./packs.cjs');
 const { settingsRoutes } = require('./settings.cjs');
 const { setupRoutes } = require('./setup.cjs');
 const { smtpRoutes } = require('./smtp.cjs');
@@ -35,6 +36,7 @@ function routeTable(services) {
     ...supportRoutes(services),
     ...customizeRoutes(services),
     ...appRoutes(services),
+    ...packRoutes(services),
     ...sourceRoutes(services),
   ];
 }
