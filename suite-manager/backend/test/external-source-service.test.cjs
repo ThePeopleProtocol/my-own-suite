@@ -102,6 +102,29 @@ test('adding a source records it uncredentialed, unverified, and revision-resolv
   store.close();
 });
 
+test('reviewing a freshly fetched pack replaces stale cached composition and reports its actual revision',async()=>{
+  const store=await tempStore();
+  let version=revision,name='Original pack',cleanups=0;
+  const client=fakeClient({
+    async resolveRevision(record){return {...record,revision:version};},
+    async listPackages(record){return {packages:[fakePackage(record,'community-notes')],packs:[{id:'collection',name}],cleanup(){cleanups++;}};},
+  });
+  const svc=service(store,client);
+  try{
+    const added=await svc.addSource({repository,trust:'unverified'});
+    await svc.refreshSource(added.id,{force:true});
+    assert.equal(svc.catalogPacks()[0].name,'Original pack');
+    version='c'.repeat(40);name='Updated pack';
+    const opened=await svc.openPack(repository,'collection');opened.cleanup();
+    assert.equal(svc.catalogPacks()[0].name,'Updated pack');
+    assert.equal(svc.catalogPacks()[0].source.revision,version);
+    const before=cleanups;
+    svc.cache.put=()=>{throw new Error('Cache write failed');};
+    await assert.rejects(svc.openPack(repository,'collection'),/Cache write failed/);
+    assert.equal(cleanups,before+1);
+  }finally{store.close();}
+});
+
 test('adding a credentialed or non-HTTPS source is rejected before anything is persisted', async () => {
   const store = await tempStore();
   const svc = service(store);

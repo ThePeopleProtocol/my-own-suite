@@ -4,7 +4,23 @@ This file records architectural decisions that should survive beyond a single is
 
 For documentation ownership rules, see [docs/README.md](./README.md).
 
+## 2026-12-04: External Packs May Reference Core Apps Without Supplying Their Contents
+
+Amended 2026-12-05 after owner walkthrough: coordinated setup remains a separate provisional proposal from shared storage. A pack is listed within its publisher's source and uses the existing app-card and detail-drawer layout. Setup keeps storage, choices, account input and reviewed access together; changing an input invalidates the consent and confirmation token. The pack chooses its mandatory apps, leaving only meaningful owner choices. The shared MOS Dropdown remains authoritative, including its current interim native-select implementation.
+
+Amended 2026-12-05: a pack may propose changes to an existing app's declared non-secret, non-generated start settings. Review shows old and new values and binds their current values to the confirmed plan. Account-name fields remain unchanged. The native runtime path re-renders from the installed snapshot, preserving grants, integrations, secrets and folders. Failure restores the prior config and projections and retries the previous runtime; rollback failure is explicit. Missing fields require an app update, rather than silently treating a newer candidate schema as installed. Package-owned API reconciliation remains inside the package, and no new privileged command verb is introduced.
+
+The provisional pack catalog accepts `catalog: "mos"` on an application reference. Its manifest and digest come only from the platform's own core-package resolver, never the downloaded source. Installation uses the native core-app path; an existing installed snapshot is reused rather than replaced or updated silently. Missing required interfaces remain an explicit update prerequisite. Existing private drive folders are preserved; a new core app that needs them can use the pack's selected drive. This permits a community composition to use core Jellyfin without duplicating its package or borrowing its trust claim.
+
+A confirmed review is used once and is bound to existing instance identities as well as package digests. Account-sharing relationships also retain their provider instance identity. Changing to an already-configured provider schedules dependent account reauthorization with that provider's stored sign-in name. The package's existing account command validates the password through stdin; the consumer's non-secret sign-in field changes only after success, and no password is persisted.
+
+## 2026-12-04: Runtime Reapplication Restores Every Active Network Relationship
+
+Recreating an app removes its Docker network memberships. Restoring only the relationship currently being configured loses earlier providers when a consumer has several connections. After each native runtime apply, reconnect all active relationships involving that instance, excluding disabled or absent peers and the relationship being explicitly reapplied by its caller. Removed relationships are never restored. This belongs in generic app runtime handling rather than a pack-specific repair loop.
+
 ## 2026-12-04: The Fork Proves Explicit Shared Storage Grants At The App Agent Boundary
+
+Qualification boundary: fixture storage tests establish the mechanism, not the complete media-pack experience. Keep this implementation private until independently packaged real apps have completed coordinated native installation, integration, import, playback and lifecycle tests. Any upstream proposal follows that real workflow proof.
 
 Decision: the fork's proof of concept uses provisional `shared-storage` capabilities to connect an exported MOS-managed folder or subtree to a consumer's declared service, mount path and access mode. The agent verifies both installed snapshots and records the owner's grant independently of the provider snapshot. Existing consumers keep their files after provider uninstall; an update with unchanged file-access policy keeps its approval, while changed access requires disconnecting and approving again. Revocation stops the consumer before unmounting its grant, and grants are included in authoritative backup state. Storage sharing grants no network connectivity.
 

@@ -22,6 +22,8 @@ const { FilesService } = require('../storage/files-service.cjs');
 const { StorageService } = require('../storage/storage-service.cjs');
 const { AppOperationLimiter } = require('../apps/app-operation-limits.cjs');
 const { AppPackageService } = require('../apps/app-package-service.cjs');
+const { AppPackService } = require('../apps/app-pack-service.cjs');
+const { createCorePackResolver } = require('../apps/app-pack-core-candidates.cjs');
 const { AppUpdateJobs } = require('../apps/app-update-jobs.cjs');
 const { sweepCandidateRoot } = require('../apps/candidate-storage.cjs');
 const { ExternalSourceClient } = require('../apps/external-source-client.cjs');
@@ -169,6 +171,7 @@ function createServices({
   const externalSourceClient = new ExternalSourceClient({
     limiter: appOperationLimiter,
     officialPackageIds,
+    corePackageFor:createCorePackResolver({appsDir,officialPackageIds,platformVersion:catalogService.platformVersion}),
     platformVersion: catalogService.platformVersion,
     recordSecurityEvent,
     stateDir: setup.store.stateDir,
@@ -264,6 +267,7 @@ function createServices({
     stateDir,
     store: setup.store,
   });
+  const appPacks = new AppPackService({appPackages,appAgent,appUrls,externalSources:externalSourceService,homepageConfig,logger,store:setup.store});
   const updates = new UpdateService({ agent: updateAgent, backupAgent, diagnosticsAgent });
   const attention = new AttentionService({ aiConnections, appPackages, backupAgent, chatGptTunnel, installJobs, storage, store: setup.store, updateJobs, updates });
 
@@ -276,6 +280,7 @@ function createServices({
     appAgent,
     chatGptTunnel,
     appPackages,
+    appPacks,
     appUrls,
     backupAgent,
     backupInventory,

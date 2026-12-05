@@ -4,6 +4,7 @@ const path = require('node:path');
 const { digestAppPackage } = require('./package-contracts.cjs');
 const { MANIFEST_FILENAME, validateAppPackageManifest } = require('./package-manifest.cjs');
 const { AppOperationLimiter } = require('./app-operation-limits.cjs');
+const { readPackCatalog } = require('./app-pack-manifest.cjs');
 const { createCandidateDir, releaseCandidateDir } = require('./candidate-storage.cjs');
 const { COMMIT_PATTERN, DEFAULT_LIMITS, downloadMosPackage, parseGitPackageUrl, resolveCommit } = require('./git-archive-source.cjs');
 const { ExternalSourceError, instanceNamespaceId, sourceInstallable, validateExternalCandidate, withRevision } = require('./external-source-registry.cjs');
@@ -22,12 +23,13 @@ const EXTERNAL_PACKAGE_DIR = '.mos';
 // resulting candidates are never mos-reviewed and must pass the constrained
 // capability profile and non-impersonation checks to be installable.
 class ExternalSourceClient {
-  constructor({ fetchImpl = globalThis.fetch, limiter = new AppOperationLimiter(), limits = DEFAULT_LIMITS, now = () => new Date(), officialPackageIds = [], platformVersion = '0.0.0', recordSecurityEvent = () => {}, stateDir }) {
+  constructor({ fetchImpl = globalThis.fetch, limiter = new AppOperationLimiter(), limits = DEFAULT_LIMITS, now = () => new Date(), officialPackageIds = [], corePackageFor = () => null, platformVersion = '0.0.0', recordSecurityEvent = () => {}, stateDir }) {
     this.fetch = fetchImpl;
     this.limiter = limiter;
     this.limits = limits;
     this.now = now;
     this.officialPackageIds = officialPackageIds;
+    this.corePackageFor = corePackageFor;
     this.platformVersion = platformVersion;
     this.recordSecurityEvent = recordSecurityEvent;
     this.stateDir = stateDir;
@@ -127,10 +129,12 @@ class ExternalSourceClient {
     const candidateDir = createCandidateDir(this.stateDir, 'ext-');
     try {
       const found = await downloadMosPackage(this.fetch, { ...coordinates, sha: source.revision }, candidateDir, this.limits);
+      const packages = found.map((entry) => this.readPackage(source, entry));
       return {
         candidateDir,
         cleanup: () => releaseCandidateDir(candidateDir),
-        packages: found.map((entry) => this.readPackage(source, entry)),
+        packages,
+        ...readPackCatalog(candidateDir, packages, this.platformVersion, this.corePackageFor),
       };
     } catch (error) {
       releaseCandidateDir(candidateDir);

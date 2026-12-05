@@ -48,6 +48,7 @@ const {
   writeSecretFile,
 } = require('./app-package-internals.cjs');
 const { AppOperationLimiter } = require('./app-operation-limits.cjs');
+const {reviewPackSettings}=require('./app-pack-settings.cjs');
 const { declaredFolders, placeFolders, storageRequired } = require('./app-storage.cjs');
 const { AppUpdateService } = require('./app-update-service.cjs');
 const {
@@ -345,6 +346,7 @@ class AppPackageService {
         publicUrl,
         sourceRevision: instance.sourceRevision,
       });
+      await this.restoreIntegrationNetworks(instance, options);
     } catch (error) {
       // The failure is recorded and then rethrown unchanged: the caller's
       // contract does not move, but the reason now survives the response that
@@ -390,6 +392,56 @@ class AppPackageService {
       agent: result,
       instance: this.publicView(this.store.getAppInstanceByPackageId(packageId)),
     };
+  }
+
+  async restoreIntegrationNetworks(instance = null, {skipIntegrationNetworkId} = {}) {
+    for (const relationship of this.store.getAppIntegrations()) {
+      if (relationship.status !== 'active' || relationship.id === skipIntegrationNetworkId
+          || (instance && relationship.consumerInstanceId !== instance.id && relationship.providerInstanceId !== instance.id)) continue;
+      const provider=this.store.getAppInstances().find(item=>item.id===relationship.providerInstanceId);
+      const consumer=this.store.getAppInstances().find(item=>item.id===relationship.consumerInstanceId);
+      if (!provider || !consumer || provider.status==='disabled' || consumer.status==='disabled') continue;
+      await this.agent.connectNetwork(networkConnectRequest(
+        {manifest:this.installedPackageFor(consumer).manifest,packageId:consumer.packageId},
+        {manifest:this.installedPackageFor(provider).manifest,packageId:provider.packageId},
+      ));
+    }
+  }
+
+  async configurePackSettings(packageId,changes,requestContext={}) {
+    return this.limiter.runExclusive(packageId,async()=>{
+      const instance=this.store.getAppInstanceByPackageId(packageId);
+      if(!instance||instance.status!=='installed')throw new AppPackageServiceError('APP_NOT_INSTALLED','Start this app before changing its settings.',409);
+      const {manifest}=this.installedPackageFor(instance);
+      const previous=this.store.getAppConfig(instance.id);
+      const reviewed=reviewPackSettings(manifest,Object.fromEntries(changes.map(item=>[item.key,item.after])),previous);
+      if(stableJson(reviewed)!==stableJson(changes))throw new AppPackageServiceError('APP_PACK_SETTINGS_CHANGED','Settings changed after review. Review the pack again.',409);
+      if(!reviewed.length)return;
+      const keys=changes.map(item=>item.key);
+      const rows=changes.map(item=>({instanceId:instance.id,key:item.key,valueJson:stableJson(item.after),value:item.after,source:'user'}));
+      const previousProjections=this.store.getAppProjections(instance.id);
+      const projections=renderInstanceProjections(manifest,[...previous.filter(row=>!keys.includes(row.key)),...rows],{
+        folders:this.store.getAppInstanceFolders(instance.id),instanceId:instance.id,integrations:this.store.getAppIntegrations(),ownerEnv:this.store.getAppEnv(instance.id),packageId,
+      });
+      const at=this.now().toISOString();
+      this.store.transaction(()=>{
+        this.store.upsertAppConfigRows({at,rows});
+        this.store.replaceAppProjections({at,instanceId:instance.id,projections});
+      });
+      try{
+        await this.applyPackageRuntime(packageId,requestContext);
+        await this.waitForPackageHealth(packageId);
+      }catch(error){
+        this.store.transaction(()=>{
+          this.store.deleteAppConfigRows({instanceId:instance.id,keys:keys.filter(key=>!previous.some(row=>row.key===key))});
+          this.store.upsertAppConfigRows({at:this.now().toISOString(),rows:previous.filter(row=>keys.includes(row.key)).map(row=>({...row,instanceId:instance.id,valueJson:stableJson(row.value)}))});
+          this.store.replaceAppProjections({at:this.now().toISOString(),instanceId:instance.id,projections:previousProjections.map(row=>({kind:row.kind,digest:row.digest,contentJson:stableJson(row.content)}))});
+        });
+        try{await this.applyPackageRuntime(packageId,requestContext);await this.waitForPackageHealth(packageId);}
+        catch(rollbackError){throw new AppPackageServiceError('APP_PACK_SETTINGS_ROLLBACK_FAILED',`The previous settings are recorded again, but the app could not restart (${rollbackError.code || 'APP_RUNTIME_APPLY_FAILED'}). Open Apps to retry.`,500);}
+        throw new AppPackageServiceError('APP_PACK_SETTINGS_APPLY_FAILED','The app could not use these settings. Its previous settings were restored.',409);
+      }
+    });
   }
 
   // A setup field the new package no longer declares has nothing left to read it.
@@ -462,15 +514,24 @@ class AppPackageService {
     return this.claimPackageAccount(packageId, { password });
   }
 
-  async claimPackageAccount(packageId, { password } = {}) {
+  async claimPackageAccount(packageId, { password, username } = {}) {
     const instance = this.store.getAppInstanceByPackageId(packageId);
     if (!instance) throw new AppPackageServiceError('APP_NOT_INSTALLED', 'Install this app first.', 409);
     const { manifest } = this.installedPackageFor(instance);
     const config = Object.fromEntries(this.store.getAppConfig(instance.id).filter((row) => !row.secret).map((row) => [row.key, row.value]));
+    const usernameField=accountOf(manifest)?.usernameField;
+    if(username!==undefined){
+      if(!usernameField || typeof username!=='string')throw new AppPackageServiceError('APP_ACCOUNT_INPUT_INVALID','This account needs a valid sign-in name.',422);
+      config[usernameField]=username;
+    }
     const account = this.accountRequestFor(manifest, { config, password });
     if (!account) throw new AppPackageServiceError('APP_ACCOUNT_NOT_DECLARED', `MOS cannot create the account for ${manifest.name}.`, 409);
     const result = await this.limiter.runExclusive(packageId, () => this.agent.claim({ account, instanceId: instance.id, packageDigest: instance.packageDigest, packageId: instance.packageId }));
-    this.store.markAppAccountClaimed({ at: this.now().toISOString(), instanceId: instance.id });
+    const at=this.now().toISOString();
+    this.store.transaction(()=>{
+      if(username!==undefined)this.store.upsertAppConfigRows({at,rows:[{instanceId:instance.id,key:usernameField,valueJson:JSON.stringify(account.username),source:'user'}]});
+      this.store.markAppAccountClaimed({at,instanceId:instance.id});
+    });
     return { result: result.result, instance: this.publicView(this.store.getAppInstanceByPackageId(packageId)) };
   }
 
@@ -705,7 +766,7 @@ class AppPackageService {
           slotId: relationship.consumerIntegrationSlot,
         }).rows,
       });
-      await this.applyPackageRuntime(consumer.packageId, requestContextForPackage(consumer.packageId, requestContext));
+      await this.applyPackageRuntime(consumer.packageId, requestContextForPackage(consumer.packageId, requestContext), {skipIntegrationNetworkId:relationship.id});
       const network = await this.agent.connectNetwork(networkConnectRequest(
         { manifest: this.installedPackageFor(consumer).manifest, packageId: consumer.packageId },
         { manifest: this.installedPackageFor(provider).manifest, packageId: provider.packageId },

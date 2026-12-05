@@ -2330,6 +2330,81 @@ test('public URL reconciliation keeps disabled apps out of runtime reapply', asy
   store.close();
 });
 
+test('pack settings preserve credentials and roll back failed runtime changes',async t=>{
+  const root=await tempStateDir(),appsDir=path.join(root,'apps'),dir=path.join(appsDir,'fixture-settings');
+  await fsp.mkdir(dir,{recursive:true});
+  const manifest={manifestVersion:1,id:'fixture-settings',name:'Settings fixture',category:'test',summary:'Settings lifecycle fixture.',version:'1.0.0',minimumMosVersion:'0.25.0',setup:{fields:[{id:'preset',type:'text',label:'Request profile',required:true,default:'balanced'},{id:'user',type:'text',label:'User'},{id:'key',type:'password',label:'Machine key',secret:true,generated:{kind:'random',bytes:16,encoding:'hex'}}]},account:{service:'web',command:['/account'],username:{field:'user'}},resources:{services:{web:{dockerfile:'Dockerfile',internalPort:8080,env:{PRESET:'${config.preset}',KEY:'${secret.key}'}}}},routes:[{host:'fixture-settings',service:'web'}],health:{type:'http',url:'http://web:8080/health'}};
+  await fsp.writeFile(path.join(dir,'manifest.json'),JSON.stringify(manifest));await fsp.writeFile(path.join(dir,'Dockerfile'),'FROM scratch\n');
+  const store=new SuiteManagerStore(path.join(root,'state'));t.after(()=>store.close());
+  let failures=0,applies=0;
+  const agent={async status(){return agentStatus();},async snapshotPackage(){return {snapshotPath:dir};},async apply(){applies++;if(failures-->0)throw Object.assign(new Error('Unavailable'),{code:'TEST_UNAVAILABLE'});return {status:'applied'};},async checkHealth(){return {status:'healthy'};}};
+  const service=new AppPackageService({agent,appsDir,store});
+  await service.installPackage('fixture-settings',{config:{user:'owner@example.test'}});
+  await service.applyPackageRuntime('fixture-settings',requestContext().publicUrlFor('fixture-settings'));
+  const instance=store.getAppInstanceByPackageId('fixture-settings');
+  const values=()=>store.getAppConfig(instance.id);
+  const key=values().find(row=>row.key==='key').secretRef;
+  await service.configurePackSettings('fixture-settings',[{key:'preset',label:'Request profile',before:'balanced',after:'saver'}],requestContext().publicUrlFor('fixture-settings'));
+  assert.equal(values().find(row=>row.key==='preset').value,'saver');
+  assert.equal(values().find(row=>row.key==='key').secretRef,key);
+  assert.equal(values().find(row=>row.key==='user').value,'owner@example.test');
+  const before=applies;
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'preset',label:'Request profile',before:'balanced',after:'bluray'}]),{code:'APP_PACK_SETTINGS_CHANGED'});
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'key',after:'exposed'}]),{code:'APP_PACK_SETTING_REFUSED'});
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'preset',after:'${secret.key}'}]),{code:'APP_PACK_SETTING_REFUSED'});
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'preset',after:'__secret_ref__:another-instance/key'}]),{code:'APP_PACK_SETTING_REFUSED'});
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'user',after:'replacement'}]),{code:'APP_PACK_SETTINGS_CHANGED'});
+  assert.equal(applies,before);
+  failures=1;
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'preset',label:'Request profile',before:'saver',after:'bluray'}],requestContext().publicUrlFor('fixture-settings')),{code:'APP_PACK_SETTINGS_APPLY_FAILED'});
+  assert.equal(values().find(row=>row.key==='preset').value,'saver');
+  assert.equal(values().find(row=>row.key==='key').secretRef,key);
+  failures=2;
+  await assert.rejects(service.configurePackSettings('fixture-settings',[{key:'preset',label:'Request profile',before:'saver',after:'balanced'}],requestContext().publicUrlFor('fixture-settings')),{code:'APP_PACK_SETTINGS_ROLLBACK_FAILED'});
+  assert.equal(values().find(row=>row.key==='preset').value,'saver');
+});
+
+test('active provider networks survive app recreation and batch recovery', async () => {
+  const root=await tempStateDir(), appsDir=path.join(root,'apps');
+  for(const id of ['consumer','provider-one','provider-two']){
+    const dir=path.join(appsDir,id);await fsp.mkdir(dir,{recursive:true});
+    const manifest={manifestVersion:1,id,name:id,category:'test',summary:'Network lifecycle fixture.',version:'1.0.0',minimumMosVersion:'0.25.0',setup:{fields:[]},resources:{services:{test:{dockerfile:'Dockerfile',internalPort:8080}}},routes:[{host:id,service:'test'}],health:{type:'http',url:'http://test:8080/health'}};
+    if(id==='consumer'){
+      manifest.configTargets={endpoints:{kind:'service-env',service:'test',allowedKeys:['ENDPOINT_ONE','ENDPOINT_TWO']}};
+      manifest.integrations=Object.fromEntries(['one','two'].map(slot=>[slot,{title:slot,accepts:[{type:'test-service',protocol:'http-v1',interfaceVersion:1}],apply:{kind:'service-env',target:'endpoints',values:{['ENDPOINT_'+slot.toUpperCase()]:'${import.'+slot+'.url}'}}}]));
+    }else manifest.exports={endpoint:{type:'test-service',protocol:'http-v1',interfaceVersion:1,title:'Endpoint',url:'http://test:8080'}};
+    await fsp.writeFile(path.join(dir,'manifest.json'),JSON.stringify(manifest));await fsp.writeFile(path.join(dir,'Dockerfile'),'FROM scratch\n');
+  }
+  const attached=new Set();
+  const agent={
+    async status(){return agentStatus();},
+    async snapshotPackage(input){return {snapshotPath:path.join(appsDir,input.packageId)};},
+    async apply(input){if(input.packageId==='consumer')attached.clear();return {status:'applied'};},
+    async connectNetwork(input){attached.add(input.holderPackageId);return {status:'connected'};},
+  };
+  const store=new SuiteManagerStore(path.join(root,'state'));
+  try{
+    const service=new AppPackageService({agent,appsDir,store});
+    for(const id of ['consumer','provider-one','provider-two']){await service.installPackage(id);await service.applyPackageRuntime(id,requestContext().publicUrlFor(id));}
+    for(const slot of ['one','two'])await service.connectPackages({consumerPackageId:'consumer',providerPackageId:'provider-'+slot,providerCapabilityId:'endpoint',slotId:slot,requestContext:requestContext()});
+    assert.deepEqual([...attached].sort(),['provider-one','provider-two']);
+    await service.applyPackageRuntime('consumer',requestContext().publicUrlFor('consumer'));
+    assert.deepEqual([...attached].sort(),['provider-one','provider-two']);
+    attached.clear();
+    await service.restoreIntegrationNetworks();
+    assert.deepEqual([...attached].sort(),['provider-one','provider-two']);
+    const removed=store.getAppIntegrations().find(row=>row.consumerIntegrationSlot==='one');
+    store.markAppIntegrationStatus({id:removed.id,status:'removed',at:new Date().toISOString()});
+    await service.applyPackageRuntime('consumer',requestContext().publicUrlFor('consumer'));
+    assert.deepEqual([...attached],['provider-two']);
+    attached.clear();
+    await service.restoreIntegrationNetworks();
+    assert.deepEqual([...attached],['provider-two']);
+    agent.connectNetwork=async()=>{throw new Error('Provider network unavailable');};
+    await assert.rejects(service.restoreIntegrationNetworks(),/Provider network unavailable/u);
+  }finally{store.close();}
+});
+
 test('integration lifecycle recovers provider restart and reports disabled/uninstalled relationships truthfully', async () => {
   const calls = [];
   const appAgent = {
@@ -2387,7 +2462,7 @@ test('integration lifecycle recovers provider restart and reports disabled/unins
 
   await service.restartPackageRuntime('onlyoffice', requestContext());
   assert.equal(store.getAppIntegrations()[0].status, 'active');
-  assert.equal(calls.filter((call) => call[0] === 'connectNetwork').length, 2);
+  assert.equal(calls.filter((call) => call[0] === 'connectNetwork').length, 3);
   assert.deepEqual(
     calls.filter((call) => call[0] === 'apply').map((call) => call[1]).slice(-2),
     ['onlyoffice', 'seafile'],
@@ -2664,7 +2739,7 @@ test('moving the suite re-resolves what a connected app imports from its provide
   assert.equal(editorUrl(seafileApply), 'https://onlyoffice.moved.test/web-apps/apps/api/documents/api.js');
   assert.equal(jwtRow().secretRef, jwtBefore.secretRef);
   // Re-applying recreated both apps' containers, so the pair is joined again.
-  assert.equal(connects, 2);
+  assert.equal(connects, 4);
   assert.deepEqual(result.integrations.map((item) => item.status), ['active']);
   assert.equal(store.getAppIntegrations()[0].status, 'active');
   store.close();

@@ -226,7 +226,15 @@ export type ExternalResolveResponse = {
   added: boolean;
   packages: ExternalCard[];
   source: ExternalSourceCoordinates;
+  packs?: AppPackDefinition[];
+  packErrors?: Array<{id:string|null;message:string}>;
 };
+
+export type AppPackApplication = {id:string;packageId:string;package:string;catalog?:'source'|'mos';name:string;config?:Record<string,string|{choice:string}>;storage?:boolean;storageSpec:AppStorage|null;homepage?:boolean;existing?:boolean;settingsChanges?:Array<{key:string;label:string;before:string|null;after:string}>;needsAccount:boolean;when?:{choice:string;equals:string};permissions:string[]};
+export type AppPackConnection = {provider:string;consumer:string;slot:string;capability:string;kind:string;access:'read'|'write'|null;folderLabel:string|null};
+export type AppPackDefinition = {id:string;name:string;summary:string;setupNotice?:string|null;choices:Array<{id:string;label:string;default:string;options:Array<{value:string;label:string;description?:string}>}>;applications:AppPackApplication[];connections:AppPackConnection[];source?:ExternalSourceCoordinates;url?:string};
+export type AppPackPlan = {id:string;packId:string;name:string;summary:string;url:string;source:ExternalSourceCoordinates;choices:Record<string,string>;drive:string;storage:{writable:boolean;hardlinks:boolean|null;sameFilesystemRename:boolean|null;fileSystem:string|null;maxFileBytes?:number|null;availableBytes?:number;reason:string|null}|null;applications:AppPackApplication[];connections:AppPackConnection[];needsPassword:boolean};
+export type AppPackRecord = {id:string;plan:AppPackPlan;job:AppJob<ProgressStep>|null;applications:Array<{id:string;packageId:string;name:string;installed:boolean;status:string;runtimeState:'missing'|'paused'|'stopped'|'running'|'unknown';publicUrl:string|null}>};
 
 export type InstallStep = ProgressStep & { id: 'prepare' | 'runtime' | 'account' | 'address' | 'homepage' | 'ready' };
 

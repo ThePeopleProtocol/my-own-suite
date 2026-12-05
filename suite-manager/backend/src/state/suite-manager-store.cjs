@@ -635,6 +635,19 @@ const MIGRATIONS = [
     `,
     version: 28,
   },
+  {
+    name: 'coordinated-app-packs',
+    sql: `
+      CREATE TABLE app_packs (
+        id TEXT PRIMARY KEY,
+        plan_json TEXT NOT NULL,
+        job_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      ) STRICT;
+    `,
+    version: 29,
+  },
 ];
 
 class OwnerAlreadyExistsError extends CodedError {

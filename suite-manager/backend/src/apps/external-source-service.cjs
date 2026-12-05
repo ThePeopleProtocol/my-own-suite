@@ -96,6 +96,13 @@ class ExternalSourceService {
     return this.store.listAppSources().map((record) => ({ ...publicSource(record), catalog: this.cache.status(record.id) }));
   }
 
+  catalogPacks() {
+    return this.store.listAppSources().filter(sourceInstallable).flatMap(source => {
+      const cached=this.cache.get(source.id);
+      return (cached?.packs || []).map(pack => ({...pack,source:{...publicSource(source),revision:cached.revision},url:source.repository + (source.ref ? '/tree/' + source.ref : '')}));
+    });
+  }
+
   // Every package the owner's active sources publish, as cards the Apps list folds
   // in beside the reviewed catalog. This reads the cache and nothing else: opening
   // the Apps page never waits on a git host, and it keeps working with no route to
@@ -181,7 +188,7 @@ class ExternalSourceService {
       }
       const listing = await this.client.listPackages(resolved);
       try {
-        this.cache.put(id, { packages: listing.packages.map((entry) => this.packageCard(entry, resolved)), revision: resolved.revision });
+        this.cache.put(id, { packages: listing.packages.map((entry) => this.packageCard(entry, resolved)), revision: resolved.revision, packs:listing.packs || [], packErrors:listing.packErrors || [] });
       } finally {
         listing.cleanup();
       }
@@ -277,6 +284,8 @@ class ExternalSourceService {
         // than be told at the end that it was already added.
         added: Boolean(this.heldSource(resolved.id)),
         packages: listing.packages.map((entry) => this.packageCard(entry, resolved)),
+        packs: listing.packs || [],
+        packErrors: listing.packErrors || [],
         source: {
           catalogPath: resolved.catalogPath,
           id: resolved.id,
@@ -336,6 +345,39 @@ class ExternalSourceService {
     } finally {
       candidate.cleanup?.();
     }
+  }
+
+  async openPack(input, packId, revision = null) {
+    const parsed = parseGitPackageUrl(input);
+    const record = buildSourceRecord({ref:parsed.ref, repository:parsed.repository, trust:'unverified'}, {allowLocalSources:this.allowLocalSources,now:this.now});
+    const existing = this.heldSource(record.id);
+    if (existing && !sourceInstallable(existing)) throw new ExternalSourceError('SOURCE_NOT_INSTALLABLE','This source is not active, so new installs are blocked.');
+    const source = revision
+      ? {...record, revision}
+      : await this.client.resolveRevision(existing || record, parsed.ref);
+    const listing = await this.client.listPackages(source);
+    const pack = listing.packs?.find(item => item.id === packId);
+    if (!pack) {
+      listing.cleanup();
+      throw new ExternalSourceError('CANDIDATE_REJECTED','This source does not publish that installable app pack.');
+    }
+    try {
+      this.cache.put(source.id,{packages:listing.packages.map(entry=>this.packageCard(entry,source)),revision:source.revision,packs:listing.packs || [],packErrors:listing.packErrors || []});
+      return {...listing,pack,source};
+    } catch(error) {listing.cleanup();throw error;}
+  }
+
+  corePackageFor(id) {
+    return this.client.corePackageFor?.(id) || null;
+  }
+
+  recordPackSource(source) {
+    this.releaseRemovedSource(source.id);
+    const existing = this.heldSource(source.id);
+    if (existing && !sourceInstallable(existing)) throw new ExternalSourceError('SOURCE_NOT_INSTALLABLE','This source is not active, so new installs are blocked.');
+    return existing
+      ? this.store.updateAppSourceRevision({at:this.now().toISOString(),id:source.id,revision:source.revision})
+      : this.store.insertAppSource(source);
   }
 
   // Inline a small package icon from a downloaded candidate so its card shows the
