@@ -26,6 +26,8 @@ Suite Manager shows these entries on its update screen, and `npm run release:che
 
 ### Changed
 
+- **Packages can run nine services together.** Apps that need an extra background worker can install and connect through MOS. A package can still expose up to eight routes.
+
 - **Your dashboard's icons come from your own server, and you pick one by searching.** Your browser used to fetch tile icons from a third-party CDN on every dashboard view. App tiles now show the app's own icon, and the Icon field in Add to Homepage searches the Dashboard Icons set by name, alias or category and shows each picture before you pick it; the icon set is installed on your server with MOS and refreshed by updates, so browsing and picking icons contacts no one. Tiles MOS placed for your apps switch to the app's own icon with this update, and an icon you changed yourself stays. A Material Design name you type, such as `mdi-link`, still works but is still loaded from that CDN.
   - **Compatibility:** install and every update now download the Dashboard Icons set (about 70 MB) from GitHub into the MOS checkout's `.cache/dashboard-icons/`, only when its pinned version changes. If that download fails, the update still completes and the next one tries again.
 
